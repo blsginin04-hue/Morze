@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#101b26">
+<title>Морзе-декодер</title>
+<style>
+:root{
+  --bg:#101b26; --p1:#172635; --p2:#1f3346; --line:#2c4458; --tx:#e8eef3; --dim:#8fa3b3;
+  --sig:#5fd3c4; --warn:#f2b64b; --bad:#ef6f6c; --on:#7be08a;
+  --mono:ui-monospace,"SF Mono","Roboto Mono",Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --fs:20px;
+}
+[data-theme=light]{--bg:#eef2f5;--p1:#ffffff;--p2:#e3eaf0;--line:#c5d2dc;--tx:#14212c;--dim:#587083;--sig:#0b7f77;--warn:#b57400;--bad:#c4332f;--on:#1c8a3a}
+[data-theme=night]{--bg:#0c0303;--p1:#170707;--p2:#220b0b;--line:#431515;--tx:#ff8070;--dim:#a8463b;--sig:#ff5a4a;--warn:#ff9a3c;--bad:#ff2e2e;--on:#ff7a66}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:var(--sans);font-size:15px;overscroll-behavior:none}
+body{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--p1)}
+.brand{font-weight:700;font-size:16px;letter-spacing:.2px}
+.stat{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:13px;color:var(--dim)}
+.stat b{color:var(--tx);font-weight:600}
+#led{width:14px;height:14px;border-radius:50%;background:var(--p2);border:2px solid var(--line);transition:background .03s}
+#led.on{background:var(--on);border-color:var(--on);box-shadow:0 0 10px var(--on)}
+main{flex:1;overflow-y:auto;overflow-x:hidden;padding:12px 12px 20px;-webkit-overflow-scrolling:touch}
+.tab{display:none}.tab.active{display:block}
+nav{display:flex;background:var(--p1);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;color:var(--dim);padding:10px 4px 9px;font:inherit;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:3px}
+nav button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav button.active{color:var(--sig)}
+.panel{background:var(--p1);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.out-wrap{background:var(--p1);border:1px solid var(--line);border-radius:10px;margin-bottom:10px;position:relative}
+.out{font-family:var(--mono);font-size:var(--fs);line-height:1.35;padding:12px 12px 4px;height:168px;overflow-y:auto;white-space:pre-wrap;word-break:break-word}
+.out .ph{color:var(--dim);font-size:14px;font-family:var(--sans)}
+.cur{font-family:var(--mono);font-size:18px;color:var(--warn);padding:0 12px 10px;min-height:28px;letter-spacing:3px}
+.btns{display:flex;gap:8px;margin-bottom:10px}
+button.b{flex:1;border:1px solid var(--line);background:var(--p2);color:var(--tx);border-radius:10px;padding:12px 8px;font:inherit;font-weight:600}
+button.b.main{background:var(--sig);border-color:var(--sig);color:#06201d;flex:2}
+[data-theme=night] button.b.main{color:#1a0000}
+button.b.stop{background:var(--bad);border-color:var(--bad);color:#fff}
+button.b:active{filter:brightness(.9)}
+.viz{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:10px;background:#000}
+.viz canvas{display:block;width:100%;height:160px}
+.viz canvas+canvas{position:absolute;inset:0;touch-action:pan-y}
+#scope{display:block;width:100%;height:96px;border:1px solid var(--line);border-radius:10px;background:var(--p1);margin-bottom:10px}
+.meters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.m{background:var(--p1);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.m small{display:block;color:var(--dim);font-size:11.5px;margin-bottom:5px}
+.bar{height:8px;background:var(--p2);border-radius:4px;overflow:hidden;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--sig);transition:width .06s}
+.bar i.hot{background:var(--bad)}
+.m .v{font-family:var(--mono);font-size:13px;margin-top:5px;color:var(--tx)}
+.row{padding:9px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row[hidden]{display:none}
+.row .top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.row label{font-size:14.5px}
+.row .val{font-family:var(--mono);font-size:13px;color:var(--sig);white-space:nowrap}
+.row .h{font-size:12px;color:var(--dim);margin-top:2px;line-height:1.35}
+.row input[type=range]{width:100%;margin:8px 0 2px;accent-color:var(--sig)}
+.row select,.row input[type=text]{width:100%;margin-top:7px;background:var(--p2);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit}
+.sw{position:relative;width:46px;height:26px;flex:none}
+.sw input{opacity:0;width:100%;height:100%;margin:0;position:absolute;inset:0;z-index:2}
+.sw span{position:absolute;inset:0;background:var(--p2);border:1px solid var(--line);border-radius:13px;transition:.15s}
+.sw span:after{content:"";position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:50%;background:var(--dim);transition:.15s}
+.sw input:checked+span{background:var(--sig);border-color:var(--sig)}
+.sw input:checked+span:after{left:22px;background:#fff}
+details{background:var(--p1);border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
+details summary{padding:13px 14px;font-weight:600;list-style:none;display:flex;justify-content:space-between;align-items:center}
+details summary::-webkit-details-marker{display:none}
+details summary:after{content:"＋";color:var(--dim);font-weight:400}
+details[open] summary:after{content:"－"}
+details .body{padding:0 14px 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:var(--p2);color:var(--tx);border-radius:18px;padding:8px 13px;font:inherit;font-size:13.5px}
+.chip:active{background:var(--sig);color:#06201d}
+.step{display:flex;gap:8px;margin-top:6px}
+.step button{flex:1;background:var(--p2);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:8px;font:inherit}
+h3{margin:14px 2px 8px;font-size:15px}
+.help p,.help li{color:var(--dim);line-height:1.5;font-size:14px}
+.help b{color:var(--tx)}
+#toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:20px;font-size:13.5px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:88%;text-align:center;z-index:9}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Морзе-декодер</div>
+  <div class="stat"><span id="led"></span><span><b id="stWpm">--</b> WPM</span><span><b id="stFreq">700</b> Гц</span><span>SNR <b id="stSnr">--</b></span></div>
+</header>
+
+<main>
+  <section class="tab active" id="tab-rx">
+    <div class="out-wrap">
+      <div class="out" id="out"><span class="ph">Нажмите «Старт» и поднесите звук морзе к микрофону или подключите приёмник к линейному входу.</span></div>
+      <div class="cur" id="cur"></div>
+    </div>
+    <div class="btns">
+      <button class="b main" id="btnStart">Старт</button>
+      <button class="b" id="btnCopy">Копировать</button>
+      <button class="b" id="btnClear">Очистить</button>
+    </div>
+    <div class="viz"><canvas id="wf" width="640" height="160"></canvas><canvas id="wfo" width="640" height="160"></canvas></div>
+    <canvas id="scope" width="640" height="192"></canvas>
+    <div class="meters">
+      <div class="m"><small>Уровень входа</small><div class="bar"><i id="lvl"></i></div><div class="v" id="lvlTxt">— дБ</div></div>
+      <div class="m"><small>Сигнал / шумовой пол</small><div class="bar"><i id="snrBar"></i></div><div class="v" id="snrTxt">—</div></div>
+    </div>
+    <div class="panel" id="quick"></div>
+  </section>
+
+  <section class="tab" id="tab-set">
+    <h3>Профили</h3>
+    <div class="chips" id="profiles"></div>
+    <div id="settings"></div>
+  </section>
+
+  <section class="tab" id="tab-gen">
+    <div class="panel help"><p style="margin:0">Тест-генератор подаёт сигнал с шумом прямо в декодер — так можно проверить настройки без радио. Источник автоматически переключится на «Тест-генератор».</p></div>
+    <div class="panel" id="genPanel"></div>
+    <div class="btns"><button class="b main" id="btnGen">Запустить тест</button></div>
+  </section>
+
+  <section class="tab help" id="tab-help">
+    <div class="panel">
+      <h3 style="margin-top:0">Как получить хороший приём</h3>
+      <ol>
+        <li><b>Частота.</b> Коснитесь водопада на нужной линии тона или включите автоподстройку.</li>
+        <li><b>Полоса.</b> Уже полоса — меньше шума, но медленнее реакция. 60–120 Гц хватает до 25 WPM; для 35+ WPM ставьте 200 Гц и больше.</li>
+        <li><b>Чувствительность.</b> Если появляются лишние «Е» и «Т» — снизьте её или поднимите минимальную длительность элемента.</li>
+        <li><b>Шум.</b> Включите адаптивное подавление (ALE) и подавитель импульсов. При слабом сигнале сузьте полосу.</li>
+        <li><b>Системные фильтры Android</b> (эхо, шум, АРУ) лучше выключить — они калечат тон.</li>
+      </ol>
+      <p>Для лучшего результата подключите аудиовыход приёмника к линейному входу или USB-аудио, а не к микрофону.</p>
+    </div>
+    <div class="panel">
+      <p style="margin:0">Версия 1.0. Вся обработка идёт на устройстве, звук никуда не отправляется.</p>
+    </div>
+  </section>
+</main>
+
+<nav id="nav">
+  <button data-tab="tab-rx" class="active"><svg viewBox="0 0 24 24"><path d="M3 12h3l2-6 4 12 3-9 2 3h4"/></svg>Приём</button>
+  <button data-tab="tab-set"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Настройки</button>
+  <button data-tab="tab-gen"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg>Тест</button>
+  <button data-tab="tab-help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Справка</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+'use strict';
+
+//==DECODER_BEGIN==
+/* ---------- Таблицы кода Морзе ---------- */
+const T_NUM={'-----':'0','.----':'1','..---':'2','...--':'3','....-':'4','.....':'5','-....':'6','--...':'7','---..':'8','----.':'9'};
+const T_LAT={'.-':'A','-...':'B','-.-.':'C','-..':'D','.':'E','..-.':'F','--.':'G','....':'H','..':'I','.---':'J','-.-':'K','.-..':'L','--':'M','-.':'N','---':'O','.--.':'P','--.-':'Q','.-.':'R','...':'S','-':'T','..-':'U','...-':'V','.--':'W','-..-':'X','-.--':'Y','--..':'Z',
+ '.-.-.-':'.','--..--':',','..--..':'?','.----.':"'",'-.-.--':'!','-..-.':'/','-.--.':'(','-.--.-':')','.-...':'&','---...':':','-.-.-.':';','-...-':'=','.-.-.':'+','-....-':'-','..--.-':'_','.-..-.':'"','...-..-':'$','.--.-.':'@'};
+const T_RUS={'.-':'А','-...':'Б','.--':'В','--.':'Г','-..':'Д','.':'Е','...-':'Ж','--..':'З','..':'И','.---':'Й','-.-':'К','.-..':'Л','--':'М','-.':'Н','---':'О','.--.':'П','.-.':'Р','...':'С','-':'Т','..-':'У','..-.':'Ф','....':'Х','-.-.':'Ц','---.':'Ч','----':'Ш','--.-':'Щ','--.--':'Ъ','-.--':'Ы','-..-':'Ь','..-..':'Э','..--':'Ю','.-.-':'Я',
+ '......':'.','.-.-.-':',','..--..':'?','--..--':'!','---...':':','-.-.-.':';','-....-':'-','-.--.-':')','-.--.':'(','.-..-.':'"','-..-.':'/','.--.-.':'@','-...-':'='};
+const T_PRO_LAT={'.-.-.':'<AR>','-...-':'<BT>','-.--.':'<KN>','.-...':'<AS>','...-.-':'<SK>','...-.':'<VE>','-.-.-':'<KA>','...---...':'<SOS>','.-.-':'\n','........':'<ERR>'};
+const T_PRO_RUS={'.-.-.':'<AR>','...-.-':'<SK>','...-.':'<VE>','-.-.-':'<KA>','...---...':'<SOS>','........':'<ERR>'};
+
+function buildTable(alpha,prosigns){
+  const t=Object.assign({},T_NUM,alpha==='rus'?T_RUS:T_LAT);
+  if(prosigns)Object.assign(t,alpha==='rus'?T_PRO_RUS:T_PRO_LAT);
+  return t;
+}
+
+/* ---------- Декодер: огибающая -> ключ -> символы ---------- */
+class MorseDecoder{
+  constructor(cb){
+    this.cb=cb||{};
+    this.cfg={sens:55,snrAdj:0,thrMode:'auto',manThr:-45,gate:-66,hyst:0.7,debounce:8,nfTau:3,
+      wpmMode:'auto',wpm:18,dahRatio:2.0,letGap:2.2,wordGap:5.0,alphabet:'lat',prosigns:true,unknown:'?'};
+    this.table=buildTable('lat',true);
+    this.reset();
+  }
+  setConfig(c){
+    Object.assign(this.cfg,c);
+    this.table=buildTable(this.cfg.alphabet,this.cfg.prosigns);
+    if(this.cfg.wpmMode==='fixed')this.dit=1200/this.cfg.wpm;
+  }
+  reset(){
+    this.nf=1e-4;this.pk=2e-4;this.thr=0;
+    this.raw=false;this.state=false;this.cand=false;this.candT=0;
+    this.lastT=null;this.t0=0;this.edgeT=0;this.toneStart=0;
+    this.ed=[];this.durs=[];
+    this.dit=this.cfg.wpmMode==='fixed'?1200/this.cfg.wpm:80;
+    this.spaceDone=true;this.nlDone=true;this.any=false;this.lastWpmT=0;
+  }
+  feed(e,t){
+    const c=this.cfg;
+    if(this.lastT===null){this.lastT=t;this.t0=t;this.nf=Math.max(e,1e-6);this.pk=this.nf*1.5;this.edgeT=t;return;}
+    let dt=t-this.lastT;this.lastT=t;
+    if(dt<=0)return;if(dt>100)dt=100;
+
+    // --- адаптивный шумовой пол (по огибающей в паузах)
+    const warm=(t-this.t0)<1500;
+    const tauUp=warm?150:c.nfTau*1000, tauDn=warm?60:c.nfTau*1000/3;
+    const tauNf=warm?150:c.nfTau*1000;
+    if(!this.state&&!this.raw){
+      const tau=e<this.nf*0.4?tauDn:tauNf; // симметричная оценка среднего; быстрый спад только при резком падении шума
+      this.nf+=(e-this.nf)*(1-Math.exp(-dt/tau));
+    }else if(e<this.nf){
+      this.nf+=(e-this.nf)*(1-Math.exp(-dt/tauDn));
+    }
+    if(this.nf<1e-7)this.nf=1e-7;
+    // --- уровень сигнала (быстрая атака, медленный спад)
+    if(e>this.pk)this.pk+=(e-this.pk)*(1-Math.exp(-dt/15));
+    else this.pk=this.nf+(this.pk-this.nf)*Math.exp(-dt/1200);
+    if(this.pk<this.nf)this.pk=this.nf;
+
+    // --- порог
+    const sens=c.sens/100;
+    let thr;
+    if(c.thrMode==='manual')thr=Math.pow(10,c.manThr/20);
+    else{
+      const frac=0.62-0.47*sens;
+      const ratio=Math.pow(10,(15-9*sens+c.snrAdj)/20);
+      thr=Math.max(this.nf*ratio,this.nf+(this.pk-this.nf)*frac);
+    }
+    this.thr=thr;
+    const gateAmp=Math.pow(10,c.gate/20);
+    let raw=this.raw?(e>thr*c.hyst&&e>gateAmp*0.8):(e>thr&&e>gateAmp);
+    if(t-this.t0<800)raw=false; // прогрев: игнорируем переходные процессы фильтров
+
+    // --- защита от «залипшего» тона (несущая, настройка)
+    if(this.state&&t-this.toneStart>Math.max(1800,14*this.dit)){
+      this.state=false;this.raw=false;this.cand=false;this.edgeT=t;this.ed=[];
+      this.nf=e*0.95;
+      if(this.cb.onKey)this.cb.onKey(false,t);
+      return;
+    }
+    this.raw=raw;
+
+    // --- антидребезг: состояние должно держаться >= debounce мс
+    if(raw!==this.state){
+      if(this.cand!==raw){this.cand=raw;this.candT=t;}
+      if(t-this.candT>=c.debounce)this._edge(raw,this.candT,t);
+    }else this.cand=this.state;
+
+    if(!this.state)this._gap(t);
+  }
+  _edge(on,at,now){
+    if(on){
+      const gap=at-this.edgeT;
+      if(gap>8000&&this.cfg.wpmMode==='auto')this.durs=[];
+      this._gap(at);
+      this.state=true;this.toneStart=at;this.edgeT=at;
+      if(this.cb.onKey)this.cb.onKey(true,at);
+    }else{
+      const d=at-this.toneStart;
+      this.state=false;this.edgeT=at;
+      this.spaceDone=false;this.nlDone=false;
+      if(this.cb.onKey)this.cb.onKey(false,at);
+      this._element(d,now);
+    }
+  }
+  _element(d,now){
+    const c=this.cfg;
+    const minEl=c.wpmMode==='fixed'?Math.max(10,0.4*this.dit):(this.durs.length>=8?Math.max(16,0.4*this.dit):20);
+    if(d<minEl)return;                              // слишком короткий — помеха
+    if(d>9*this.dit&&d>700){this.ed=[];return;} // слишком длинный — не элемент
+    if(c.wpmMode==='auto'){
+      this.durs.push(d);if(this.durs.length>32)this.durs.shift();
+      this._estimate(d);
+    }
+    this.ed.push(d);
+    if(this.cb.onSym)this.cb.onSym(this._pattern());
+    if(this.ed.length>=10)this._flush();
+    if(this.cb.onWpm&&now-this.lastWpmT>250){this.lastWpmT=now;this.cb.onWpm(1200/this.dit);}
+  }
+  _estimate(d){
+    let a=this.durs,dit=this.dit;
+    if(a.length<4){
+      dit=d<2*dit?dit+(d-dit)*0.35:dit+(d/3-dit)*0.35;
+    }else{
+      for(let pass=0;pass<2;pass++){
+        const n=a.length;let lo=Infinity,hi=0,sum=0;
+        for(const x of a){if(x<lo)lo=x;if(x>hi)hi=x;sum+=x;}
+        if(hi/lo<1.7){const m=sum/n;dit=m<2*this.dit?m:m/3;break;}
+        let c1=lo,c2=hi,n1=0,n2=0;
+        for(let it=0;it<8;it++){
+          let s1=0,s2=0;n1=0;n2=0;
+          for(const x of a){
+            if(Math.abs(Math.log(x/c1))<=Math.abs(Math.log(x/c2))){s1+=x;n1++;}else{s2+=x;n2++;}
+          }
+          if(n1)c1=s1/n1;if(n2)c2=s2/n2;
+        }
+        const r=c2/c1;
+        if(r<1.7||!n2||!n1){const m=sum/n;dit=m<2*this.dit?m:m/3;break;}
+        if(r>5.5){
+          // одиночные выбросы (помехи или залипание): отбрасываем меньший кластер и считаем заново
+          const mid=Math.sqrt(c1*c2),keepShort=n1>=n2;
+          a=a.filter(x=>keepShort?x<mid:x>=mid);
+          this.durs=a;
+          if(a.length<2){dit=this.dit;break;}
+          dit=keepShort?c1:c2/3;
+          continue;
+        }
+        dit=0.6*c1+0.4*(c2/3);break;
+      }
+      const wgt=this.durs.length<12?0.9:0.6;
+      dit=this.dit+(dit-this.dit)*wgt;
+    }
+    this.dit=Math.min(400,Math.max(20,dit));
+  }
+  _pattern(){
+    const th=this.cfg.dahRatio*this.dit;let p='';
+    for(const d of this.ed)p+=d>=th?'-':'.';
+    return p;
+  }
+  _gap(now){
+    const c=this.cfg,g=now-this.edgeT,dit=this.dit,has=this.ed.length>0;
+    if(has&&g>=c.letGap*dit)this._flush();
+    if(!this.ed.length&&this.any&&!this.spaceDone&&g>=c.wordGap*dit){this.spaceDone=true;this.cb.onChar&&this.cb.onChar(' ');}
+    if(!this.ed.length&&this.any&&!this.nlDone&&g>=12000){this.nlDone=true;this.any=false;this.cb.onChar&&this.cb.onChar('\n');}
+  }
+  _flush(){
+    const s=this._pattern();this.ed=[];
+    if(this.cb.onSym)this.cb.onSym('');
+    let ch=this.table[s];
+    if(ch===undefined){
+      const u=this.cfg.unknown;
+      ch=u==='pattern'?'['+s+']':u;
+    }
+    this.any=true;this.spaceDone=false;this.nlDone=false;
+    if(this.cb.onChar)this.cb.onChar(ch);
+  }
+}
+//==DECODER_END==
+
+//==WORKLET_BEGIN==
+/* Тело AudioWorklet: ФВЧ/ФНЧ -> подавитель импульсов -> ALE (NLMS) -> синхронный детектор (lock-in) */
+function dspWorkletBody(){
+  class MorseProcessor extends AudioWorkletProcessor{
+    constructor(){
+      super();
+      this.fs=sampleRate;
+      this.cfg={freq:700,bw:120,poles:2,hp:250,lp:3000,ale:true,aleMu:0.027,aleMix:0.7,blank:true,blankK:5,mon:0};
+      this.L=64;this.D=32;this.H=128;this.mask=127;
+      this.w=new Float32Array(this.L);this.hist=new Float32Array(this.H);this.hp=0;
+      this.ph=0;this.i1=0;this.q1=0;this.i2=0;this.q2=0;this.ma=-1;
+      this.b1={};this.b2={};this.b3={};
+      this.port.onmessage=e=>{
+        const m=e.data;
+        if(m.type==='cfg'){
+          const wasAle=this.cfg.ale;
+          Object.assign(this.cfg,m.cfg);
+          if(this.cfg.ale&&!wasAle){this.w.fill(0);this.hist.fill(0);}
+          this.update();
+        }
+      };
+      this.update();
+    }
+    bq(o,type,f,Q){
+      const w0=2*Math.PI*f/this.fs,cs=Math.cos(w0),al=Math.sin(w0)/(2*Q),a0=1+al;
+      if(type==='hp'){o.b0=(1+cs)/2/a0;o.b1=-(1+cs)/a0;o.b2=o.b0;}
+      else{o.b0=(1-cs)/2/a0;o.b1=(1-cs)/a0;o.b2=o.b0;}
+      o.a1=-2*cs/a0;o.a2=(1-al)/a0;
+      if(o.z1===undefined){o.z1=0;o.z2=0;}
+    }
+    update(){
+      const c=this.cfg;
+      this.bq(this.b1,'hp',Math.min(c.hp,this.fs*0.2),0.7071);
+      this.bq(this.b2,'hp',Math.min(c.hp,this.fs*0.2),0.7071);
+      this.bq(this.b3,'lp',Math.min(c.lp,this.fs*0.45),0.7071);
+      this.w0=2*Math.PI*c.freq/this.fs;
+      const fc=(c.bw/2)*(c.poles===2?1.55:1);
+      this.al=1-Math.exp(-2*Math.PI*fc/this.fs);
+    }
+    process(inputs,outputs){
+      const inp=inputs[0],out=outputs[0];
+      if(!inp||!inp[0])return true;
+      const x=inp[0],n=x.length,o=out[0];
+      const c=this.cfg,w=this.w,hist=this.hist,mask=this.mask,L=this.L,D=this.D;
+      const b1=this.b1,b2=this.b2,b3=this.b3,al=this.al,two=c.poles===2;
+      let peak=0,sum=0,env=0;
+      for(let i=0;i<n;i++){
+        let s=x[i];
+        const as0=s<0?-s:s;if(as0>peak)peak=as0;sum+=s*s;
+        // фильтры
+        let y=b1.b0*s+b1.z1;b1.z1=b1.b1*s-b1.a1*y+b1.z2;b1.z2=b1.b2*s-b1.a2*y;s=y;
+        y=b2.b0*s+b2.z1;b2.z1=b2.b1*s-b2.a1*y+b2.z2;b2.z2=b2.b2*s-b2.a2*y;s=y;
+        y=b3.b0*s+b3.z1;b3.z1=b3.b1*s-b3.a1*y+b3.z2;b3.z2=b3.b2*s-b3.a2*y;s=y;
+        // подавитель импульсов
+        const as=s<0?-s:s;
+        if(this.ma<0)this.ma=as;
+        const lim=c.blankK*(this.ma>2e-4?this.ma:2e-4);
+        if(c.blank&&as>lim)s=s>0?lim:-lim;
+        this.ma+=0.01*((as<3*lim?as:3*lim)-this.ma); // быстро следует за началом тона, но одиночный импульс почти не поднимает среднее
+        // ALE: предсказываем периодическую часть (тон) по задержанной выборке
+        if(c.ale){
+          this.hp=(this.hp+1)&mask;hist[this.hp]=s;
+          const base=this.hp-D;let p=0,en=0;
+          for(let k=0;k<L;k++){const u=hist[(base-k)&mask];p+=w[k]*u;en+=u*u;}
+          const g=c.aleMu*(s-p)/(en+1e-6);
+          for(let k=0;k<L;k++){w[k]=w[k]*0.99999+g*hist[(base-k)&mask];}
+          s=(1-c.aleMix)*s+c.aleMix*p;
+        }
+        // синхронный детектор
+        this.ph+=this.w0;if(this.ph>6.283185307179586)this.ph-=6.283185307179586;
+        const cs=Math.cos(this.ph),sn=Math.sin(this.ph);
+        this.i1+=al*(s*cs-this.i1);this.q1+=al*(s*sn-this.q1);
+        if(two){this.i2+=al*(this.i1-this.i2);this.q2+=al*(this.q1-this.q2);}
+        else{this.i2=this.i1;this.q2=this.q1;}
+        env=2*Math.sqrt(this.i2*this.i2+this.q2*this.q2);
+        o[i]=c.mon>0?c.mon*2*(this.i2*cs+this.q2*sn):0;
+      }
+      this.port.postMessage({e:env,r:Math.sqrt(sum/n),p:peak,t:currentTime});
+      return true;
+    }
+  }
+  registerProcessor('morse-proc',MorseProcessor);
+}
+//==WORKLET_END==
+
+/* ================= UI / движок ================= */
+const $=id=>document.getElementById(id);
+const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;};
+
+const SCHEMA=[
+ {g:'Вход и усиление',open:true,items:[
+  {k:'source',t:'select',l:'Источник сигнала',o:[['mic','Микрофон / линейный вход'],['gen','Тест-генератор']],d:'mic',restart:true},
+  {k:'gain',t:'range',l:'Входное усиление',min:0,max:48,step:1,u:'дБ',d:12,h:'Индикатор уровня должен доходить до середины, но не краснеть.'},
+  {k:'ec',t:'toggle',l:'Эхоподавление Android',d:false,restart:true,h:'Лучше выключить'},
+  {k:'ns',t:'toggle',l:'Шумоподавление Android',d:false,restart:true,h:'Может «съесть» слабый тон'},
+  {k:'agc',t:'toggle',l:'АРУ Android',d:false,restart:true,h:'Искажает длительность элементов'},
+ ]},
+ {g:'Частота и полоса',open:true,items:[
+  {k:'freq',t:'range',l:'Частота тона',min:200,max:2000,step:1,u:'Гц',d:700},
+  {k:'autotune',t:'toggle',l:'Автоподстройка частоты',d:true,h:'Следит за пиком спектра рядом с выбранной частотой'},
+  {k:'atRange',t:'range',l:'Зона автопоиска ±',min:20,max:600,step:10,u:'Гц',d:150,v:s=>s.autotune},
+  {k:'atSnr',t:'range',l:'Мин. превышение пика над шумом',min:4,max:30,step:1,u:'дБ',d:10,v:s=>s.autotune},
+  {k:'atSpeed',t:'range',l:'Скорость слежения',min:1,max:10,step:1,d:4,v:s=>s.autotune},
+  {k:'bw',t:'range',l:'Полоса фильтра',min:20,max:600,step:5,u:'Гц',d:120,h:'Уже — меньше шума, но медленнее реакция.'},
+  {k:'poles',t:'select',l:'Крутизна фильтра',num:true,o:[[1,'Мягкая (быстрый отклик)'],[2,'Крутая (меньше шума)']],d:2},
+  {k:'hp',t:'range',l:'Фильтр высоких частот',min:50,max:600,step:10,u:'Гц',d:250,h:'Срезает гул и низкочастотный шум'},
+  {k:'lp',t:'range',l:'Фильтр низких частот',min:1000,max:8000,step:100,u:'Гц',d:3000},
+ ]},
+ {g:'Чувствительность и порог',items:[
+  {k:'sens',t:'range',l:'Чувствительность',min:0,max:100,step:1,d:55,h:'Выше — ловит слабее, но больше ложных знаков.'},
+  {k:'snrAdj',t:'range',l:'Поправка минимального SNR',min:-6,max:8,step:0.5,u:'дБ',d:0,h:'Сколько сигнал должен превышать шум, чтобы считаться тоном.',v:s=>s.thrMode==='auto'},
+  {k:'thrMode',t:'select',l:'Режим порога',o:[['auto','Автоматический (адаптивный)'],['manual','Ручной']],d:'auto'},
+  {k:'manThr',t:'range',l:'Ручной порог',min:-80,max:-10,step:1,u:'дБ',d:-45,v:s=>s.thrMode==='manual'},
+  {k:'gate',t:'range',l:'Шумовой гейт (абсолютный)',min:-90,max:-20,step:1,u:'дБ',d:-66,h:'Всё, что тише этого уровня, считается паузой.'},
+  {k:'hyst',t:'range',l:'Порог отпускания',min:40,max:95,step:1,u:'%',d:70,h:'Гистерезис: тон отпускается, когда упал до этой доли порога.'},
+  {k:'debounce',t:'range',l:'Мин. длительность элемента',min:0,max:40,step:1,u:'мс',d:8,h:'Подавляет щелчки и короткие всплески.'},
+  {k:'nfTau',t:'select',l:'Адаптация к шуму',num:true,o:[[8,'Медленная'],[3,'Средняя'],[1,'Быстрая']],d:3},
+ ]},
+ {g:'Шумоподавление',open:true,items:[
+  {k:'ale',t:'toggle',l:'Активное подавление (ALE)',d:true,h:'Адаптивный фильтр выделяет периодический тон из шума.'},
+  {k:'aleStr',t:'range',l:'Сила подавления',min:0,max:100,step:1,u:'%',d:50,v:s=>s.ale},
+  {k:'aleMu',t:'range',l:'Скорость адаптации',min:1,max:100,step:1,d:60,v:s=>s.ale,h:'Выше — быстрее ловит начало знака, но шумнее.'},
+  {k:'blanker',t:'toggle',l:'Подавитель импульсных помех',d:true,h:'Обрезает щелчки, искры, помехи от электроники.'},
+  {k:'blankK',t:'range',l:'Порог импульса',min:3,max:12,step:0.5,u:'×',d:5,v:s=>s.blanker},
+ ]},
+ {g:'Декодирование',items:[
+  {k:'wpmMode',t:'select',l:'Скорость',o:[['auto','Автоопределение'],['fixed','Фиксированная']],d:'auto'},
+  {k:'wpm',t:'range',l:'Скорость передачи',min:5,max:50,step:1,u:'WPM',d:18,v:s=>s.wpmMode==='fixed'},
+  {k:'dahRatio',t:'range',l:'Граница точка / тире',min:1.5,max:3,step:0.1,u:'точек',d:2.0,h:'Элемент длиннее этого значения считается тире.'},
+  {k:'letGap',t:'range',l:'Граница между буквами',min:1.8,max:4,step:0.1,u:'точек',d:2.2},
+  {k:'wordGap',t:'range',l:'Граница между словами',min:4,max:10,step:0.5,u:'точек',d:5.0},
+  {k:'alphabet',t:'select',l:'Алфавит',o:[['lat','Латиница'],['rus','Кириллица']],d:'lat'},
+  {k:'prosigns',t:'toggle',l:'Служебные знаки',d:true,h:'<AR>, <SK>, <BT>, <KN> и другие'},
+  {k:'unknown',t:'select',l:'Нераспознанный знак',o:[['?','Вопросительный знак'],['*','Звёздочка'],['pattern','Показать точки и тире']],d:'?'},
+ ]},
+ {g:'Звук и экран',items:[
+  {k:'monitor',t:'toggle',l:'Слышать отфильтрованный тон',d:false,h:'Только в наушниках — иначе будет обратная связь.'},
+  {k:'monVol',t:'range',l:'Громкость',min:0,max:100,step:1,u:'%',d:40,v:s=>s.monitor},
+  {k:'theme',t:'select',l:'Тема',o:[['dark','Тёмная'],['light','Светлая'],['night','Ночная красная']],d:'dark'},
+  {k:'fontSize',t:'range',l:'Размер текста',min:14,max:34,step:1,u:'px',d:20},
+  {k:'wfMax',t:'select',l:'Диапазон водопада',num:true,o:[[1500,'0–1500 Гц'],[2000,'0–2000 Гц'],[3000,'0–3000 Гц'],[4000,'0–4000 Гц']],d:2000},
+  {k:'palette',t:'select',l:'Палитра водопада',o:[['classic','Классическая'],['green','Зелёная'],['gray','Серая'],['amber','Янтарная']],d:'classic'},
+  {k:'wfSpeed',t:'range',l:'Скорость прокрутки',min:1,max:4,step:1,d:2},
+  {k:'wfAuto',t:'toggle',l:'Автоуровень водопада',d:true},
+  {k:'wfRange',t:'range',l:'Контраст водопада',min:20,max:80,step:1,u:'дБ',d:45},
+  {k:'scopeSec',t:'select',l:'Окно осциллографа',num:true,o:[[3,'3 с'],[6,'6 с'],[12,'12 с']],d:6},
+  {k:'keepAwake',t:'toggle',l:'Не выключать экран при приёме',d:true},
+  {k:'vibrate',t:'toggle',l:'Вибрация вместе с тоном',d:false},
+ ]},
+];
+const GEN_ITEMS=[
+  {k:'genText',t:'text',l:'Текст',d:'CQ CQ CQ DE UA3ABC UA3ABC K'},
+  {k:'genWpm',t:'range',l:'Скорость',min:5,max:40,step:1,u:'WPM',d:18},
+  {k:'genFreq',t:'range',l:'Частота тона',min:300,max:1500,step:1,u:'Гц',d:700},
+  {k:'genSnr',t:'range',l:'Сигнал/шум (в полосе 2.4 кГц)',min:0,max:40,step:1,u:'дБ',d:15,h:'Меньше — больше шума.'},
+  {k:'genQsb',t:'toggle',l:'Замирания (QSB)',d:false,restart:true},
+  {k:'genImp',t:'toggle',l:'Импульсные помехи',d:false,restart:true},
+  {k:'genLoop',t:'toggle',l:'Повторять',d:true},
+  {k:'genSpk',t:'toggle',l:'Слышать тест в динамике',d:true,restart:true},
+];
+const QUICK=['freq','bw','sens','gain','autotune','ale','blanker'];
+const ITEMS={};
+SCHEMA.forEach(g=>g.items.forEach(i=>ITEMS[i.k]=i));
+GEN_ITEMS.forEach(i=>ITEMS[i.k]=i);
+
+const DEF={};Object.keys(ITEMS).forEach(k=>DEF[k]=ITEMS[k].d);
+let S=Object.assign({},DEF);
+try{const raw=localStorage.getItem('morsepro.s1');if(raw)Object.assign(S,JSON.parse(raw));}catch(e){}
+
+const PROFILES=[
+  ['По умолчанию',Object.assign({},DEF)],
+  ['Слабый сигнал',{bw:60,poles:2,ale:true,aleStr:85,aleMu:55,sens:68,debounce:10,nfTau:8,blanker:true}],
+  ['Сильные помехи',{bw:80,poles:2,ale:true,aleStr:90,aleMu:60,blanker:true,blankK:4,sens:45,debounce:12,gate:-60}],
+  ['Быстрый CW 30+',{bw:250,poles:1,ale:true,aleStr:50,aleMu:75,debounce:4,sens:55}],
+  ['Чистый линейный вход',{bw:200,poles:2,ale:false,blanker:false,sens:60,debounce:5,gain:0}],
+  ['Ручной ключ',{wpmMode:'auto',dahRatio:2.2,letGap:2.4,wordGap:5.5,bw:100,debounce:10}],
+];
+
+let saveT=0;
+function persist(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('morsepro.s1',JSON.stringify(S));}catch(e){}},300);}
+const reg={};         // key -> [fn(value)]
+const rows=[];        // условная видимость
+function regSet(k,f){(reg[k]=reg[k]||[]).push(f);}
+function set(k,v,quiet){
+  S[k]=v;
+  (reg[k]||[]).forEach(f=>f(v));
+  updateVis();
+  if(!quiet)persist();
+  applyAll(k);
+}
+function updateVis(){rows.forEach(r=>{r.row.hidden=r.it.v?!r.it.v(S):false;});}
+
+function ctl(it){
+  const row=el('div','row');
+  const top=el('div','top');
+  const lab=el('label',null,it.l);
+  top.appendChild(lab);
+  if(it.t==='range'){
+    const val=el('span','val');
+    const fmt=v=>(+v).toFixed(it.step<1?1:0)+(it.u?' '+it.u:'');
+    val.textContent=fmt(S[it.k]);top.appendChild(val);row.appendChild(top);
+    const inp=el('input');inp.type='range';inp.min=it.min;inp.max=it.max;inp.step=it.step;inp.value=S[it.k];
+    inp.addEventListener('input',()=>set(it.k,+inp.value));
+    row.appendChild(inp);
+    regSet(it.k,v=>{inp.value=v;val.textContent=fmt(v);});
+  }else if(it.t==='toggle'){
+    const sw=el('label','sw');const inp=el('input');inp.type='checkbox';inp.checked=!!S[it.k];
+    sw.appendChild(inp);sw.appendChild(el('span'));
+    inp.addEventListener('change',()=>set(it.k,inp.checked));
+    top.appendChild(sw);row.appendChild(top);
+    regSet(it.k,v=>{inp.checked=!!v;});
+  }else if(it.t==='select'){
+    row.appendChild(top);
+    const sel=el('select');
+    it.o.forEach(([v,t])=>{const o=el('option',null,t);o.value=v;sel.appendChild(o);});
+    sel.value=S[it.k];
+    sel.addEventListener('change',()=>set(it.k,it.num?+sel.value:sel.value));
+    row.appendChild(sel);
+    regSet(it.k,v=>{sel.value=v;});
+  }else if(it.t==='text'){
+    row.appendChild(top);
+    const inp=el('input');inp.type='text';inp.value=S[it.k];
+    inp.addEventListener('input',()=>set(it.k,inp.value));
+    row.appendChild(inp);
+    regSet(it.k,v=>{if(inp.value!==v)inp.value=v;});
+  }
+  if(it.h)row.appendChild(el('div','h',it.h));
+  rows.push({row,it});
+  return row;
+}
+
+/* ---- построение интерфейса ---- */
+(function build(){
+  const st=$('settings');
+  SCHEMA.forEach(g=>{
+    const d=el('details');if(g.open)d.open=true;
+    d.appendChild(el('summary',null,g.g));
+    const b=el('div','body');g.items.forEach(i=>b.appendChild(ctl(i)));
+    d.appendChild(b);st.appendChild(d);
+  });
+  const q=$('quick');
+  QUICK.forEach(k=>{
+    const r=ctl(ITEMS[k]);
+    if(k==='freq'){
+      const stp=el('div','step');
+      [-50,-10,-1,1,10,50].forEach(dv=>{const b=el('button',null,(dv>0?'+':'−')+Math.abs(dv));b.onclick=()=>set('freq',Math.min(2000,Math.max(200,S.freq+dv)));stp.appendChild(b);});
+      r.appendChild(stp);
+    }
+    q.appendChild(r);
+  });
+  const gp=$('genPanel');GEN_ITEMS.forEach(i=>gp.appendChild(ctl(i)));
+  const pr=$('profiles');
+  PROFILES.forEach(([name,vals])=>{
+    const b=el('button','chip',name);
+    b.onclick=()=>{Object.keys(vals).forEach(k=>set(k,vals[k],true));persist();toast('Профиль: '+name);};
+    pr.appendChild(b);
+  });
+  updateVis();
+})();
+
+document.querySelectorAll('#nav button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('active',x===b));
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.id===b.dataset.tab));
+  $('btnGen').textContent=gen.on?'Остановить тест':'Запустить тест';
+}));
+
+let toastT=0;
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2400);}
+
+/* ---- декодер и вывод текста ---- */
+let outText='';
+const outEl=$('out'),curEl=$('cur');
+function showText(){
+  if(!outText){outEl.innerHTML='<span class="ph">Ждём сигнал…</span>';return;}
+  outEl.textContent=outText;outEl.scrollTop=outEl.scrollHeight;
+}
+const dec=new MorseDecoder({
+  onChar:ch=>{outText+=ch;if(outText.length>6000)outText=outText.slice(-5000);showText();},
+  onSym:s=>{curEl.textContent=s.replace(/\./g,'·').replace(/-/g,'—');},
+  onKey:(on)=>{
+    $('led').classList.toggle('on',on);
+    if(S.vibrate&&navigator.vibrate)navigator.vibrate(on?1000:0);
+  },
+  onWpm:w=>{curWpm=w;},
+});
+let curWpm=0;
+
+/* ---- движок аудио ---- */
+const E={ctx:null,node:null,stream:null,inGain:null,an:null,mon:null,running:false,fs:48000,fbuf:null,wake:null,gen:null};
+const gen={on:false,timer:0,nodes:null};
+
+function workletCfg(){
+  return {freq:S.freq,bw:S.bw,poles:+S.poles,hp:S.hp,lp:S.lp,ale:S.ale,
+    aleMu:0.002*Math.pow(75,S.aleMu/100),aleMix:S.aleStr/100,blank:S.blanker,blankK:S.blankK,
+    mon:S.monitor?S.monVol/100:0};
+}
+function decoderCfg(){
+  return {sens:S.sens,snrAdj:S.snrAdj,thrMode:S.thrMode,manThr:S.manThr,gate:S.gate,hyst:S.hyst/100,
+    debounce:S.debounce,nfTau:+S.nfTau,wpmMode:S.wpmMode,wpm:S.wpm,dahRatio:S.dahRatio,letGap:S.letGap,
+    wordGap:S.wordGap,alphabet:S.alphabet,prosigns:S.prosigns,unknown:S.unknown};
+}
+let restartT=0;
+function applyAll(k){
+  document.documentElement.dataset.theme=S.theme;
+  document.documentElement.style.setProperty('--fs',S.fontSize+'px');
+  dec.setConfig(decoderCfg());
+  $('stFreq').textContent=Math.round(S.freq);
+  if(E.running){
+    E.node.port.postMessage({type:'cfg',cfg:workletCfg()});
+    E.inGain.gain.value=Math.pow(10,S.gain/20);
+    if(E.monG)E.monG.gain.value=S.monitor?1:0;
+  }
+  if(k==='theme')readColors();
+  if(k&&ITEMS[k]&&ITEMS[k].restart&&E.running){clearTimeout(restartT);restartT=setTimeout(async()=>{await stopEngine();await startEngine();},400);}
+}
+
+async function startEngine(){
+  if(E.running)return;
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;
+    const ctx=new AC({latencyHint:'interactive'});
+    await ctx.resume();
+    const url=URL.createObjectURL(new Blob(['('+dspWorkletBody.toString()+')()'],{type:'application/javascript'}));
+    await ctx.audioWorklet.addModule(url);
+    let src;
+    if(S.source==='gen'){
+      src=buildGen(ctx);
+    }else{
+      if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Нет доступа к микрофону в этой среде');
+      E.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:S.ec,noiseSuppression:S.ns,autoGainControl:S.agc,channelCount:1}});
+      src=ctx.createMediaStreamSource(E.stream);
+    }
+    const inGain=ctx.createGain();inGain.gain.value=Math.pow(10,S.gain/20);
+    const an=ctx.createAnalyser();an.fftSize=4096;an.smoothingTimeConstant=0.6;an.minDecibels=-140;an.maxDecibels=0;
+    const node=new AudioWorkletNode(ctx,'morse-proc',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+    const monG=ctx.createGain();monG.gain.value=S.monitor?1:0;
+    src.connect(inGain);inGain.connect(an);inGain.connect(node);
+    node.connect(monG);monG.connect(ctx.destination);
+    node.port.postMessage({type:'cfg',cfg:workletCfg()});
+    node.port.onmessage=ev=>onFrame(ev.data);
+    Object.assign(E,{ctx,node,inGain,an,monG,running:true,fs:ctx.sampleRate,fbuf:new Float32Array(an.frequencyBinCount)});
+    dec.reset();dec.setConfig(decoderCfg());
+    scPos=0;scEnv.fill(0);scThr.fill(0);scSt.fill(0);
+    if(S.keepAwake&&navigator.wakeLock){try{E.wake=await navigator.wakeLock.request('screen');}catch(e){}}
+    $('btnStart').textContent='Стоп';$('btnStart').classList.add('stop');
+    if(!outText)showText();
+  }catch(err){
+    console.error(err);
+    toast(err&&err.name==='NotAllowedError'?'Нет разрешения на микрофон. Разрешите доступ в настройках Android.':'Не удалось запустить: '+(err.message||err));
+    await stopEngine();
+  }
+}
+async function stopEngine(){
+  stopGen(true);
+  E.running=false;
+  try{if(E.stream)E.stream.getTracks().forEach(t=>t.stop());}catch(e){}
+  try{if(E.node){E.node.port.onmessage=null;E.node.disconnect();}}catch(e){}
+  try{if(E.ctx)await E.ctx.close();}catch(e){}
+  try{if(E.wake)await E.wake.release();}catch(e){}
+  Object.assign(E,{ctx:null,node:null,stream:null,inGain:null,an:null,monG:null,wake:null});
+  $('btnStart').textContent='Старт';$('btnStart').classList.remove('stop');
+  $('led').classList.remove('on');$('btnGen').textContent='Запустить тест';
+}
+
+/* ---- кадры от DSP ---- */
+const SC_N=16384;
+const scEnv=new Float32Array(SC_N),scThr=new Float32Array(SC_N),scSt=new Uint8Array(SC_N);
+let scPos=0,lastRms=0,lastPeak=0,peakHold=0;
+function onFrame(m){
+  const t=m.t*1000;
+  dec.feed(m.e,t);
+  scPos=(scPos+1)%SC_N;scEnv[scPos]=m.e;scThr[scPos]=dec.thr;scSt[scPos]=dec.state?1:0;
+  lastRms=m.r;lastPeak=m.p;
+  if(m.p>peakHold)peakHold=m.p;
+}
+
+/* ---- тест-генератор ---- */
+const ENC={};
+(function(){
+  const add=(t)=>{for(const p in t){const ch=t[p];if(!(ch in ENC)&&ch.length===1)ENC[ch]=p;}};
+  add(T_NUM);add(T_LAT);add(T_RUS);
+  Object.assign(ENC,{'<AR>':'.-.-.','<SK>':'...-.-','<BT>':'-...-','<KN>':'-.--.','<AS>':'.-...','<VE>':'...-.','<SOS>':'...---...'});
+})();
+function morseEvents(text,wpm){
+  const dit=1.2/wpm;let t=0;const ev=[];
+  const re=/<[A-Z]{2,3}>|[\s\S]/g;let m;
+  while((m=re.exec(text.toUpperCase()))){
+    const tok=m[0];
+    if(/\s/.test(tok)){t+=4*dit;continue;}
+    const p=ENC[tok];if(!p)continue;
+    for(const s of p){const len=s==='.'?dit:3*dit;ev.push([t,len]);t+=len+dit;}
+    t+=2*dit;
+  }
+  return {ev,total:t};
+}
+function buildGen(ctx){
+  const out=ctx.createGain();
+  const sig=ctx.createOscillator();sig.frequency.value=S.genFreq;
+  const key=ctx.createGain();key.gain.value=0;
+  const qsb=ctx.createGain();qsb.gain.value=S.genQsb?0.6:1;
+  sig.connect(key);key.connect(qsb);qsb.connect(out);
+  const nodes=[sig,key,qsb];
+  if(S.genQsb){
+    const lfo=ctx.createOscillator();lfo.frequency.value=0.35;
+    const lg=ctx.createGain();lg.gain.value=0.4;lfo.connect(lg);lg.connect(qsb.gain);lfo.start();nodes.push(lfo);
+  }
+  // белый шум нужного уровня относительно сигнала 0.3 (SNR в полосе 2.4 кГц)
+  const amp=0.3,ps=amp*amp/2;
+  const sigma=Math.sqrt(ps/Math.pow(10,S.genSnr/10)*(ctx.sampleRate/2)/2400);
+  const len=Math.floor(ctx.sampleRate*4);
+  const buf=ctx.createBuffer(1,len,ctx.sampleRate);const d=buf.getChannelData(0);
+  for(let i=0;i<len;i+=2){
+    const u=Math.random()||1e-9,v=Math.random(),r=Math.sqrt(-2*Math.log(u))*sigma;
+    d[i]=r*Math.cos(2*Math.PI*v);if(i+1<len)d[i+1]=r*Math.sin(2*Math.PI*v);
+  }
+  if(S.genImp){for(let n=0;n<14;n++){const p=Math.floor(Math.random()*len);d[p]+=(Math.random()<.5?-1:1)*(0.6+Math.random()*0.8);}}
+  const ns=ctx.createBufferSource();ns.buffer=buf;ns.loop=true;ns.connect(out);ns.start();
+  sig.start();
+  nodes.push(ns);
+  if(S.genSpk){const sp=ctx.createGain();sp.gain.value=0.35;out.connect(sp);sp.connect(ctx.destination);}
+  gen.nodes={sig,key,ctx};
+  return out;
+}
+function scheduleGen(){
+  if(!gen.on||!gen.nodes)return;
+  const {key,ctx}=gen.nodes;
+  const {ev,total}=morseEvents(S.genText,S.genWpm);
+  const t0=ctx.currentTime+0.4,r=0.005;
+  key.gain.cancelScheduledValues(ctx.currentTime);
+  ev.forEach(([s,l])=>{
+    const a=t0+s;
+    key.gain.setValueAtTime(0,a);key.gain.linearRampToValueAtTime(0.3,a+r);
+    key.gain.setValueAtTime(0.3,a+l-r);key.gain.linearRampToValueAtTime(0,a+l);
+  });
+  clearTimeout(gen.timer);
+  if(S.genLoop)gen.timer=setTimeout(scheduleGen,(total+1.5)*1000);
+  else gen.timer=setTimeout(()=>{gen.on=false;$('btnGen').textContent='Запустить тест';},(total+0.6)*1000);
+}
+function stopGen(silent){
+  gen.on=false;clearTimeout(gen.timer);
+  try{if(gen.nodes)gen.nodes.key.gain.cancelScheduledValues(0);}catch(e){}
+  gen.nodes=null;
+  if(!silent)$('btnGen').textContent='Запустить тест';
+}
+$('btnGen').addEventListener('click',async()=>{
+  if(gen.on){gen.on=false;clearTimeout(gen.timer);if(gen.nodes)gen.nodes.key.gain.cancelScheduledValues(0);$('btnGen').textContent='Запустить тест';return;}
+  if(E.running&&S.source!=='gen')await stopEngine();
+  if(S.source!=='gen')set('source','gen');
+  if(!E.running)await startEngine();
+  if(!E.running)return;
+  gen.on=true;$('btnGen').textContent='Остановить тест';
+  scheduleGen();
+});
+
+$('btnStart').addEventListener('click',async()=>{if(E.running)await stopEngine();else await startEngine();});
+$('btnClear').addEventListener('click',()=>{outText='';showText();curEl.textContent='';});
+$('btnCopy').addEventListener('click',async()=>{
+  if(!outText){toast('Пока нечего копировать');return;}
+  try{await navigator.clipboard.writeText(outText);}catch(e){
+    const ta=document.createElement('textarea');ta.value=outText;document.body.appendChild(ta);ta.select();
+    try{document.execCommand('copy');}catch(_){ }ta.remove();
+  }
+  toast('Текст скопирован');
+});
+
+/* ---- палитры ---- */
+const PALS={
+  classic:[[0,[8,12,28]],[.25,[20,60,140]],[.5,[40,170,190]],[.75,[240,200,70]],[1,[255,255,255]]],
+  green:[[0,[2,10,6]],[.5,[20,120,60]],[1,[190,255,200]]],
+  gray:[[0,[0,0,0]],[1,[255,255,255]]],
+  amber:[[0,[10,6,0]],[.5,[160,90,10]],[1,[255,225,150]]],
+};
+let palName='',palLut=new Uint8Array(768);
+function buildPal(n){
+  if(n===palName)return;palName=n;const st=PALS[n];
+  for(let i=0;i<256;i++){
+    const v=i/255;let a=st[0],b=st[st.length-1];
+    for(let j=0;j<st.length-1;j++)if(v>=st[j][0]&&v<=st[j+1][0]){a=st[j];b=st[j+1];break;}
+    const f=(v-a[0])/((b[0]-a[0])||1);
+    for(let c=0;c<3;c++)palLut[i*3+c]=a[1][c]+(b[1][c]-a[1][c])*f;
+  }
+}
+let COL={sig:'#5fd3c4',warn:'#f2b64b',bad:'#ef6f6c',dim:'#8fa3b3',line:'#2c4458',p1:'#172635'};
+function readColors(){
+  const cs=getComputedStyle(document.documentElement);
+  for(const k in COL)COL[k]=cs.getPropertyValue('--'+k).trim()||COL[k];
+}
+
+/* ---- водопад, автоподстройка, осциллограф ---- */
+const wf=$('wf'),wfc=wf.getContext('2d'),wfo=$('wfo'),woc=wfo.getContext('2d');
+const sc=$('scope'),scc=sc.getContext('2d');
+let wfFloor=-100,frameN=0,lastAuto=0,lastUi=0,scMax=1e-3;
+function drawWaterfall(){
+  const W=wf.width,H=wf.height,rowH=S.wfSpeed;
+  if(!E.running||!E.an)return;
+  E.an.getFloatFrequencyData(E.fbuf);
+  const binHz=E.fs/E.an.fftSize,maxB=Math.min(E.fbuf.length-1,Math.floor(S.wfMax/binHz));
+  let sum=0;for(let b=2;b<=maxB;b++)sum+=E.fbuf[b];
+  const mean=sum/(maxB-1);
+  wfFloor+=(mean-wfFloor)*0.05;
+  const floor=S.wfAuto?wfFloor-6:-110+(S.wfRange<45?0:0);
+  const range=S.wfRange;
+  wfc.drawImage(wf,0,0,W,H-rowH,0,rowH,W,H-rowH);
+  const img=wfc.createImageData(W,rowH);
+  for(let x=0;x<W;x++){
+    const f0=x/W*S.wfMax,f1=(x+1)/W*S.wfMax;
+    let b0=Math.floor(f0/binHz),b1=Math.max(b0,Math.floor(f1/binHz)),db=-200;
+    for(let b=b0;b<=b1&&b<E.fbuf.length;b++)if(E.fbuf[b]>db)db=E.fbuf[b];
+    let v=(db-floor)/range;v=v<0?0:v>1?1:v;const i=(v*255)|0;
+    for(let r=0;r<rowH;r++){const o=(r*W+x)*4;img.data[o]=palLut[i*3];img.data[o+1]=palLut[i*3+1];img.data[o+2]=palLut[i*3+2];img.data[o+3]=255;}
+  }
+  wfc.putImageData(img,0,0);
+}
+function drawOverlay(){
+  const W=wfo.width,H=wfo.height;
+  woc.clearRect(0,0,W,H);
+  const fx=f=>f/S.wfMax*W;
+  const x=fx(S.freq),bw=fx(S.bw)-fx(0);
+  woc.fillStyle='rgba(255,255,255,.12)';woc.fillRect(x-bw/2,0,bw,H);
+  woc.strokeStyle=COL.warn;woc.lineWidth=2;woc.beginPath();woc.moveTo(x,0);woc.lineTo(x,H);woc.stroke();
+  woc.font='11px system-ui,sans-serif';woc.fillStyle='rgba(255,255,255,.85)';woc.textBaseline='top';
+  const step=S.wfMax<=1500?250:500;
+  for(let f=step;f<S.wfMax;f+=step){const xx=fx(f);woc.fillRect(xx,H-8,1,8);woc.fillText(String(f),xx+3,H-17);}
+}
+function setFreqFromX(ev){
+  const r=wfo.getBoundingClientRect();
+  const f=Math.round((ev.clientX-r.left)/r.width*S.wfMax);
+  set('freq',Math.min(2000,Math.max(200,f)),true);
+}
+let drag=false;
+wfo.addEventListener('pointerdown',e=>{drag=true;wfo.setPointerCapture(e.pointerId);setFreqFromX(e);});
+wfo.addEventListener('pointermove',e=>{if(drag)setFreqFromX(e);});
+wfo.addEventListener('pointerup',()=>{drag=false;persist();});
+
+function autoTune(){
+  if(!S.autotune||!E.running||!E.an)return;
+  const binHz=E.fs/E.an.fftSize,fb=E.fbuf;
+  const lo=Math.max(250,S.freq-S.atRange),hi=Math.min(2000,S.freq+S.atRange);
+  const k0=Math.ceil(lo/binHz),k1=Math.floor(hi/binHz);
+  let pk=k0,pv=-1e9,sum=0;
+  for(let k=k0;k<=k1;k++){sum+=fb[k];if(fb[k]>pv){pv=fb[k];pk=k;}}
+  const mean=sum/(k1-k0+1);
+  if(pv-mean<S.atSnr||pk<=k0||pk>=k1)return;
+  const a=fb[pk-1],b=fb[pk],c=fb[pk+1],den=a-2*b+c;
+  const d=den!==0?0.5*(a-c)/den:0;
+  const fHat=(pk+d)*binHz;
+  const diff=fHat-S.freq;
+  if(Math.abs(diff)<1.2)return;
+  set('freq',Math.round((S.freq+diff*0.05*S.atSpeed)*10)/10,true);
+}
+
+function drawScope(){
+  const W=sc.width,H=sc.height;
+  scc.clearRect(0,0,W,H);
+  if(!E.running){scc.fillStyle=COL.dim;scc.font='22px system-ui';scc.fillText('Осциллограф огибающей',16,H/2);return;}
+  const bps=E.fs/128,n=Math.min(SC_N-2,Math.round(S.scopeSec*bps)),per=n/W;
+  const ys=new Float32Array(W),ts=new Float32Array(W),st=new Uint8Array(W);
+  let mx=1e-9;
+  for(let x=0;x<W;x++){
+    const i0=Math.floor(x*per),i1=Math.max(i0+1,Math.floor((x+1)*per));
+    let m=0,s=0,th=0;
+    for(let i=i0;i<i1;i++){
+      const idx=((scPos-n+1+i)%SC_N+SC_N)%SC_N;
+      if(scEnv[idx]>m)m=scEnv[idx];if(scSt[idx])s=1;th=scThr[idx];
+    }
+    ys[x]=m;ts[x]=th;st[x]=s;if(m>mx)mx=m;if(th>mx)mx=th;
+  }
+  scMax+=(mx*1.2-scMax)*(mx*1.2>scMax?0.5:0.02);
+  const top=8,bot=H-30,h=bot-top,yy=v=>bot-Math.min(1,v/scMax)*h;
+  scc.strokeStyle=COL.line;scc.lineWidth=1;scc.beginPath();scc.moveTo(0,bot+.5);scc.lineTo(W,bot+.5);scc.stroke();
+  scc.strokeStyle=COL.sig;scc.lineWidth=2;scc.beginPath();
+  for(let x=0;x<W;x++){x?scc.lineTo(x,yy(ys[x])):scc.moveTo(x,yy(ys[x]));}
+  scc.stroke();
+  scc.strokeStyle=COL.warn;scc.lineWidth=1.5;scc.setLineDash([6,5]);scc.beginPath();
+  for(let x=0;x<W;x++){x?scc.lineTo(x,yy(ts[x])):scc.moveTo(x,yy(ts[x]));}
+  scc.stroke();scc.setLineDash([]);
+  scc.fillStyle=COL.sig;
+  for(let x=0;x<W;x++)if(st[x])scc.fillRect(x,H-22,1,16);
+  scc.strokeStyle=COL.bad;scc.globalAlpha=.7;scc.lineWidth=1;scc.beginPath();scc.moveTo(0,yy(dec.nf));scc.lineTo(W,yy(dec.nf));scc.stroke();scc.globalAlpha=1;
+}
+
+function updateStatus(){
+  if(!E.running){$('stWpm').textContent='--';$('stSnr').textContent='--';$('lvl').style.width='0';$('snrBar').style.width='0';$('lvlTxt').textContent='— дБ';$('snrTxt').textContent='—';return;}
+  const db=20*Math.log10(lastRms+1e-9);
+  $('lvl').style.width=Math.max(0,Math.min(100,(db+80)/80*100))+'%';
+  const clip=peakHold>0.97;$('lvl').classList.toggle('hot',clip);peakHold*=0.6;
+  $('lvlTxt').textContent=db.toFixed(0)+' дБ'+(clip?'  перегрузка':'');
+  const snr=20*Math.log10(Math.max(dec.pk,1e-9)/Math.max(dec.nf,1e-9));
+  $('snrBar').style.width=Math.max(0,Math.min(100,snr/40*100))+'%';
+  $('snrTxt').textContent=snr.toFixed(0)+' дБ  порог '+(20*Math.log10(dec.thr+1e-9)).toFixed(0)+' дБ';
+  $('stSnr').textContent=snr.toFixed(0)+' дБ';
+  $('stWpm').textContent=S.wpmMode==='fixed'?String(S.wpm):(curWpm?String(Math.round(curWpm)):'--');
+}
+
+function loop(ts){
+  frameN++;
+  buildPal(S.palette);
+  if(frameN%2===0)drawWaterfall();
+  drawOverlay();
+  drawScope();
+  if(ts-lastAuto>150){lastAuto=ts;autoTune();}
+  if(ts-lastUi>120){lastUi=ts;updateStatus();}
+  requestAnimationFrame(loop);
+}
+readColors();applyAll();showText();
+requestAnimationFrame(loop);
+document.addEventListener('visibilitychange',async()=>{
+  if(!document.hidden&&E.running&&E.ctx&&E.ctx.state==='suspended'){try{await E.ctx.resume();}catch(e){}}
+  if(!document.hidden&&E.running&&S.keepAwake&&navigator.wakeLock){try{E.wake=await navigator.wakeLock.request('screen');}catch(e){}}
+});
+</script>
+</body>
+</html>
